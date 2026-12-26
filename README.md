@@ -35,8 +35,10 @@ installed, asking first. It also removes the part that the printer's notifier ha
 **Coming from opencreator_notifier 0.9.x on the SBC?** `oc-plugin remove opencreator_notifier --keep-data`, then install this
 one: the settings are the same.
 
-**Also on the printer?** No double notifications: in tunneled mode the printer's notifier keeps quiet while this one
-answers. The settings of the two are separate.
+**One notifier is enough.** If the printer already has [opencreator_notifier](https://github.com/pappicio/opencreator_notifier),
+the installer says so and stops. This one works in tunneled mode only; if you also print in SoC mode, use the one of the
+printer, which works in both. [OC Spaghetti](https://github.com/pappicio/oc-spaghetti) 0.4.0 or later finds the notifier by
+itself, wherever it is.
 
 ## What it does
 

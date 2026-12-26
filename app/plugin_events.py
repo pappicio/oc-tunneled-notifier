@@ -20,6 +20,7 @@ RATE, RATE_SECONDS = 6, 60          # notifications of one plugin
 QUEUE = 8                           # waiting, all plugins
 IMAGE_MAX = 2 * 1024 * 1024
 TRUST_TTL = 60
+PRINTER = "opencreatorsoc.local"
 
 
 class Refused(Exception):
@@ -79,7 +80,7 @@ class PluginEvents:
         self.trust_lock = threading.Lock()
         self.trust, self.trust_at = [], None
 
-    # ---- who may call: this SBC, and whoever Moonraker trusts
+    # ---- who may call: this SBC, the printer (OC Spaghetti runs there), and whoever Moonraker trusts
 
     def _fetch_trust(self):
         try:
@@ -110,7 +111,7 @@ class PluginEvents:
             except ValueError:
                 if entry and "/" not in entry and resolve(entry) == str(ip):
                     return True
-        return False
+        return resolve(PRINTER) == str(ip)
 
     # ---- the list of known plugins
 
