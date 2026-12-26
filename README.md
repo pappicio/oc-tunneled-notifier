@@ -1,0 +1,74 @@
+# OC Tunneled Notifier
+
+[OpenCreator Notifier](https://github.com/pappicio/opencreator_notifier) for the **SBC** (Raspberry, Radxa, Orange Pi...)
+of a Creator 5 in **tunneled mode**: notifications of the print, of the macros and of the other plugins, with the photo of
+the camera, on 15 services. In Python, standard library only: nothing runs on the printer.
+
+> **Disclaimer:** use this plugin at your own risk. The author takes no responsibility for any damage to the printer, to
+> prints, to property or to people caused by using it.
+
+| Where | Plugin |
+|---|---|
+| SBC, tunneled mode | this one |
+| Printer (SoC mode) | [opencreator_notifier](https://github.com/pappicio/opencreator_notifier), in native C |
+
+## Install
+
+On the SBC, as your normal user (for example `pi`):
+
+    oc-plugin install https://github.com/pappicio/oc-tunneled-notifier
+
+It asks where **Apprise** (the program that delivers the notifications) runs:
+
+1. **on this SBC**: installed in its own Python environment, `~/opencreator_notifier_venv`;
+2. **on another machine of your network**, by IP address: nothing is installed here. If that machine has no Apprise
+   server, the installer offers to install it there over SSH.
+
+Then open `http://opencreatorsbc.local:8888/` (also in the Mainsail menu, "OC Notifier") and log in with the user the plugin
+runs as. Update with `oc-plugin update oc-tunneled-notifier` (it asks nothing), remove with
+`oc-plugin remove oc-tunneled-notifier`: the settings stay in `~/printer_data/opencreator_notifier_data`.
+
+**What the installer checks**: mDNS and Mode Monitor on the SBC, mDNS and API Server on the printer; what is missing is
+installed, asking first. It also removes the part that the printer's notifier had put on the SBC (backup in
+`~/printer_data/config/backup`). Python 3.9 or newer is needed.
+
+**Coming from opencreator_notifier 0.9.x on the SBC?** `oc-plugin remove opencreator_notifier --keep-data`, then install this
+one: the settings are the same.
+
+**Also on the printer?** No double notifications: in tunneled mode the printer's notifier keeps quiet while this one
+answers. The settings of the two are separate.
+
+## What it does
+
+- Print started, paused, resumed, completed, cancelled, in error; printer ready; progress every N %. Each with or without photo.
+- Macros: a notification when the ones you choose are run. Custom macros can be written from the page (then restart Klipper).
+- Other plugins: one HTTP call, see [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
+- Services: Bark, Discord, Email (SMTP), Google Chat, Gotify, Home Assistant, Matrix, Mattermost, Microsoft Teams, ntfy, Prowl,
+  Pushover, Pushsafer, Slack, Telegram.
+- Page in English and Italian; other languages can be uploaded.
+
+The camera is the one of the printer: `http://opencreatorsoc.local:8080/?action=snapshot`, it can be changed in the page.
+
+## Apprise on another machine
+
+To change the choice, in the plugin folder: `sh scripts/apprise_setup.sh`, then `oc-plugin restart oc-tunneled-notifier`. The
+address alone can also be changed in the page. To install the server by hand, on that machine (Linux with systemd):
+
+    curl -fsSL https://raw.githubusercontent.com/pappicio/opencreator_notifier/main/server/install.sh | sh
+
+or the official one: `docker run -d --name apprise --restart unless-stopped -p 8000:8000 caronc/apprise`
+
+Only `http://` on your own network: the addresses and tokens of your services travel to that machine. Do not open it to
+the internet.
+
+## Files
+
+| | |
+|---|---|
+| `app/notifier.py` | the service: page, API, Moonraker monitor |
+| `app/plugin_events.py` | notifications of the other plugins |
+| `app/apprise_sender.py`, `app/oc_sender.py` | delivery, through Apprise here or on another machine |
+| `klippy/oc_notifier.py` | Klipper module: tells the service which macros are run |
+| `/tmp/opencreator-notifier.log` | log |
+
+Tests: `python3 tests/run.py`
