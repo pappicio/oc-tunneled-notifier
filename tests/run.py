@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "app"))
@@ -76,6 +77,8 @@ class FakePrinter(Fake):
     def do_GET(self):
         if self.path == "/api/status":
             self.answer({"mode": printer["mode"], "screen": "happy"})
+        elif self.path == "/api/cmd":
+            self.answer({"commands": ["oc-notifier-macros"] if printer.get("bridge") else ["ocpm-lines"]})
         elif self.path == "/api/host":
             self.answer({"app": "opencreator_notifier", "host": "printer"}, 200 if printer["notifier"] else 404)
         elif self.path == "/server/files/config/notifier/notifier.cfg":
@@ -91,6 +94,14 @@ class FakePrinter(Fake):
 
 
     def do_POST(self):
+        if self.path == "/api/cmd/oc-notifier-macros":      # the bridge, tunneled mode
+            asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if "get" in asked:
+                out = {"z": printer["file"] and base64.b64encode(zlib.compress(printer["file"])).decode()}
+            else:
+                printer["file"], out = zlib.decompress(base64.b64decode(asked["z"])), {"changed": True}
+                printer["puts"] = printer.get("puts", 0) + 1
+            return self.answer({"success": True, "rc": 0, "stdout": json.dumps(out) + "\n", "stderr": ""})
         fields, printer["file"] = parse_form(self.headers["Content-Type"], self.rfile.read(int(self.headers["Content-Length"])))
         printer["target"] = fields
         self.answer({})
@@ -233,6 +244,13 @@ try:
         printer.update(mode="tunneled")
         check("tunneled again", wait(lambda: call("/api/status", **cookie)[1]["mode"] == "TUNNELED"))
         time.sleep(4)
+        printer["bridge"] = True
+        there = call("/api/macros/custom", both, **cookie)[1]["sbc"]
+        check("tunneled, API Server with the command: copied at once", there == {"status": "synced", "changed": True} and b"MINE" in printer["file"], there)
+        time.sleep(8)
+        check("tunneled: once is enough", printer["puts"] == 1, printer["puts"])
+        call("/api/macros/custom/MINE", method="DELETE", **cookie)
+        check("tunneled: deleted there too", b"MINE" not in printer["file"])
         del got[:]
         call("/api/macros/preferences", {"name": "hello", "preferences": {"enabled": True, "notify": True, "screenshot": True}}, **cookie)
         call("/api/macro-event", {"name": "HELLO"}, **auth)

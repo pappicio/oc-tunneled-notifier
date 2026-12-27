@@ -46,8 +46,8 @@ The notifier asks the API Server of the printer for the mode, every 5 seconds, a
 the SBC in tunneled mode, the one of the printer (port 7125) in SoC mode. The SBC has to stay on. Prints,
 macros and other plugins are notified in both.
 
-**Macros.** The custom macros are written in the page and copied to the printer too, through its Moonraker: at once in SoC
-mode, at the next switch if you change them in tunneled mode (its Moonraker is off). Restart Klipper to load them. At the
+**Macros.** The custom macros are written in the page and copied to the printer too: through its Moonraker in SoC
+mode, through its API Server (1.24.6 or later) in tunneled mode; with an older one, at the next switch. Restart Klipper to load them. At the
 first copy, the ones that only the printer has are taken here. The page lists the macros of the Klipper in use. In SoC mode
 they are reported by a Klipper module that comes with [API Server](https://github.com/pappicio/api-server) 1.24.0 or later.
 

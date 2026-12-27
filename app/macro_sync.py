@@ -1,12 +1,16 @@
-"""The custom macros (notifier/notifier.cfg) are written here and copied to the printer, through its Moonraker. That one
-runs in SoC mode only: a change made in tunneled mode is copied at the next switch. The Klipper module that reports the
-macros of the printer comes with its API Server (1.24.0 or later)."""
+"""The custom macros (notifier/notifier.cfg) are written here and copied to the printer: through its Moonraker in SoC mode,
+through its API Server (1.24.6 or later) in tunneled mode, when that Moonraker is off. With an older one a change made in
+tunneled mode is copied at the next switch. The Klipper module that reports the macros of the printer comes with its API
+Server (1.24.0 or later)."""
+import base64
+import hashlib
 import json
 import logging
 import os
 import urllib.error
 import urllib.request
 import uuid
+import zlib
 
 from macro_manager import read_custom_macros, save_custom_macros
 
@@ -19,6 +23,75 @@ TIMEOUT = 5
 def _json(url):
     with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
         return json.load(r)["result"]
+
+
+class Moonraker:
+    """The file on the printer in SoC mode."""
+    def __init__(self, url):
+        self.url = url
+
+    def read(self):
+        try:
+            with urllib.request.urlopen("%s/server/files/config/%s" % (self.url, FILE), timeout=TIMEOUT) as r:
+                return r.read(4 << 20)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            return None
+
+    def write(self, data):
+        _upload(self.url, data)
+
+    def has_module(self):
+        return MODULE in _json(self.url + "/printer/objects/list")["objects"]
+
+
+class Bridge:
+    """The same file in tunneled mode: a command of the API Server of the printer, which can write only that."""
+    COMMAND = "oc-notifier-macros"
+
+    def __init__(self, url):
+        self.url = url
+
+    def available(self):
+        try:
+            with urllib.request.urlopen(self.url + "/api/cmd", timeout=TIMEOUT) as r:
+                return self.COMMAND in json.load(r)["commands"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def _run(self, asked):
+        request = urllib.request.Request("%s/api/cmd/%s" % (self.url, self.COMMAND), json.dumps(asked).encode(),
+                                         {"Content-Type": "application/json", "X-OC-Timeout": "20"}, method="POST")
+        with urllib.request.urlopen(request, timeout=25) as r:
+            answer = json.load(r)
+        if not answer.get("success"):
+            raise ValueError(str(answer.get("stderr") or "no answer").strip()[-200:])
+        return json.loads(answer["stdout"])
+
+    def read(self):
+        packed = self._run({"get": True})["z"]
+        return None if packed is None else zlib.decompress(base64.b64decode(packed))
+
+    def write(self, data):
+        self._run({"z": base64.b64encode(zlib.compress(data, 9)).decode()})
+
+    def has_module(self):
+        return True         # it comes with the same API Server
+
+
+def pending(config_dir, data_dir):
+    """The macros here are not the ones of the last copy."""
+    try:
+        with open(os.path.join(config_dir, FILE), "rb") as f:
+            mine = hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return False
+    try:
+        with open(os.path.join(data_dir, "printer-macros"), encoding="utf-8") as f:
+            return f.read().strip() != mine
+    except OSError:
+        return True
 
 
 def _upload(moonraker, data):
@@ -55,18 +128,12 @@ def _adopt(config_dir, theirs):
         os.rmdir(folder)
 
 
-def push(config_dir, data_dir, moonraker):
+def push(config_dir, data_dir, there):
     """{"status": synced|no_integration|failed|no_file, "changed": bool}"""
     marker = os.path.join(data_dir, "printer-macros")       # there after the first copy
     source = os.path.join(config_dir, FILE)
     try:
-        try:
-            with urllib.request.urlopen("%s/server/files/config/%s" % (moonraker, FILE), timeout=TIMEOUT) as r:
-                theirs = r.read(4 << 20)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 404:
-                raise
-            theirs = None
+        theirs = there.read()
         if theirs and not os.path.exists(marker):
             _adopt(config_dir, theirs)
         if not os.path.exists(source):
@@ -75,12 +142,12 @@ def push(config_dir, data_dir, moonraker):
             mine = f.read()
         changed = mine != theirs
         if changed:
-            _upload(moonraker, mine)
+            there.write(mine)
             logger.info("Custom macros copied to the printer")
-        open(marker, "w").close()
-        there = MODULE in _json(moonraker + "/printer/objects/list")["objects"]
-        return {"status": "synced" if there else "no_integration", "changed": changed}
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write(hashlib.sha256(mine).hexdigest() + "\n")
+        return {"status": "synced" if there.has_module() else "no_integration", "changed": changed}
+    except (OSError, ValueError, KeyError, TypeError, zlib.error) as exc:
         logger.warning("Custom macros not copied to the printer: %s", exc)
         return {"status": "failed", "changed": False}
 

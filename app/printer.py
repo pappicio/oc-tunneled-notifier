@@ -54,6 +54,11 @@ class Printer:
             return self.own
         return "http://%s:%d" % (address() or NAME, MOONRAKER_PORT)
 
+    def api(self):
+        """URL of the API Server of the printer, None if the address is unknown."""
+        ip = address()
+        return "http://%s:%d" % (ip, API_PORT) if ip else None
+
     def quiet(self):
         """SoC mode, and the printer has its own notifier: two would send everything twice."""
         return self.soc and self.other

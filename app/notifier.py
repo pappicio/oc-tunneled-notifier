@@ -22,7 +22,7 @@ from logging.handlers import RotatingFileHandler
 from apprise_choice import valid_address
 from apprise_sender import local_available, send_to_all
 from macro_manager import delete_custom_macro, read_custom_macros, save_custom_macros, scan_existing_macros
-from macro_sync import printer_macros, push
+from macro_sync import Bridge, Moonraker, pending, printer_macros, push
 from net import by_ip
 from plugin_events import PluginEvents, Refused
 from printer import FIRST_ANSWER, Printer, address as printer_address
@@ -469,23 +469,32 @@ plugins = PluginEvents(get_config, change_config, deliver, printer.moonraker, (P
 
 
 def sync_macros():
-    """Copies the custom macros to the printer. In tunneled mode its Moonraker is off: later."""
+    """Copies the custom macros to the printer. In tunneled mode its Moonraker is off: through its API Server, or later."""
     if not printer.soc:
+        url = printer.api()
+        if url and os.path.exists(os.path.join(CONFIG_DIR, "notifier", "notifier.cfg")) and Bridge(url).available():
+            with macro_lock:
+                result = push(CONFIG_DIR, DATA, Bridge(url))
+            if result["status"] != "failed":
+                return result
         return {"status": "later" if os.path.exists(os.path.join(CONFIG_DIR, "notifier", "notifier.cfg")) else "no_file",
                 "changed": False}
     if printer.quiet():
         return None                 # the printer has its own notifier, with its own macros
     with macro_lock:
-        return push(CONFIG_DIR, DATA, printer.moonraker())
+        return push(CONFIG_DIR, DATA, Moonraker(printer.moonraker()))
 
 
 def macro_loop():
-    """At every switch to SoC mode, then once a minute."""
-    after = 0
+    """At every switch to SoC mode, then once a minute. In tunneled mode only what is not on the printer yet."""
+    after = later = 0
     while True:
         try:
             if not printer.soc:
                 after = 0
+                if printer.known.is_set() and time.monotonic() >= later and pending(CONFIG_DIR, DATA):
+                    later = time.monotonic() + 300
+                    sync_macros()
             elif time.monotonic() >= after:
                 result = sync_macros() or {}
                 after = time.monotonic() + (15 if result.get("status") == "failed" else 60)
