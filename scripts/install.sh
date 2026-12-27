@@ -41,6 +41,8 @@ sh "$PLUGIN_DIR/scripts/oc-peer.sh" sbc "${1:-}" || true
 say "[2/4] Settings folder: $DATA_DIR"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
+# new install: the next copy of the custom macros starts from what both machines have
+[ "${1:-}" = --update ] || rm -f "$DATA_DIR/printer-macros"
 "$BASE_PYTHON" -I "$PLUGIN_DIR/app/sbc_local.py" "$CONFIG_DIR" "${OC_KLIPPER_DIR:-$HOME/klipper}"
 command -v unix_chkpwd >/dev/null 2>&1 || [ -x /usr/sbin/unix_chkpwd ] || [ -x /sbin/unix_chkpwd ] ||
     say "WARNING: unix_chkpwd not found (package libpam-modules-bin): nobody can log in to the web page."
