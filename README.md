@@ -43,9 +43,13 @@ itself, wherever it is.
 ## Tunneled and SoC mode
 
 The notifier asks the API Server of the printer for the mode, every 5 seconds, and follows the Moonraker in use: the one of
-the SBC in tunneled mode, the one of the printer (port 7125) in SoC mode. The SBC has to stay on. In SoC mode the
-notifications of the prints and of the other plugins work as always; the ones of the **macros** do not, because the Klipper
-of the printer does not have the module that reports them.
+the SBC in tunneled mode, the one of the printer (port 7125) in SoC mode. The SBC has to stay on. Prints,
+macros and other plugins are notified in both.
+
+**Macros.** The custom macros are written in the page and copied to the printer too, through its Moonraker: at once in SoC
+mode, at the next switch if you change them in tunneled mode (its Moonraker is off). Restart Klipper to load them. At the
+first copy, the ones that only the printer has are taken here. The page lists the macros of the Klipper in use. In SoC mode
+they are reported by a Klipper module that comes with [API Server](https://github.com/pappicio/api-server) 1.24.0 or later.
 
 ## What it does
 
@@ -76,6 +80,7 @@ the internet.
 |---|---|
 | `app/notifier.py` | the service: page, API, Moonraker monitor |
 | `app/printer.py` | SoC or tunneled mode: which Moonraker to follow |
+| `app/macro_sync.py` | custom macros copied to the printer |
 | `app/plugin_events.py` | notifications of the other plugins |
 | `app/apprise_sender.py`, `app/oc_sender.py` | delivery, through Apprise here or on another machine |
 | `klippy/oc_notifier.py` | Klipper module: tells the service which macros are run |

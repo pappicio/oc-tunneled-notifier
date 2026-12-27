@@ -1146,13 +1146,13 @@ function resetCustomEditor(){editingCustomMacro=null;document.getElementById('cu
 function editCustomMacro(name){const item=customMacroData.find(m=>m.name===name);if(!item)return;editingCustomMacro=name;document.getElementById('customEditorTitle').textContent=tr('edit_custom_macro','Edit Custom Macro');document.getElementById('customMacroName').value=item.name;document.getElementById('customMacroContent').value=item.content;document.getElementById('customMacroName').focus();}
 function normalizeMacroName(name){return String(name||'').trim().toUpperCase();}
 function sbcNote(sbc){
-  const texts={synced:tr('sbc_synced','Copied to SBC.'),failed:tr('sbc_failed','SBC copy failed (is it on?).'),no_integration:tr('sbc_no_integration','Copied to SBC, but the tunneled integration is not installed there.')};
+  const texts={synced:tr('sbc_synced','Copied to the printer.'),failed:tr('sbc_failed','Copy to the printer failed.'),no_integration:tr('sbc_no_integration','Copied to the printer. For its notifications update API Server there, then restart Klipper.'),later:tr('sbc_later','It will be copied to the printer when it goes in SoC mode.')};
   return sbc&&texts[sbc.status]?' '+texts[sbc.status]:'';
 }
 async function syncCustomMacros(){
   try{
     const sbc=(await api('/api/macros/sync',{method:'POST'})).sbc;
-    if(sbc&&(sbc.changed||sbc.status!=='synced'))document.getElementById('customMacroNotice').textContent+=sbcNote(sbc);
+    if(sbc&&(sbc.changed||sbc.status!=='synced')&&sbc.status!=='later')document.getElementById('customMacroNotice').textContent+=sbcNote(sbc);
   }catch(e){console.warn('SBC macro sync failed:',e);}
 }
 async function saveCustomMacro(){

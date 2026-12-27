@@ -20,7 +20,8 @@ from sbc_local import strip  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0" + b"x" * 5000
 got, scripts, state = [], [], {"print": "standby"}
-printer = {"mode": "tunneled", "print": "standby", "klippy": "ready", "notifier": False}
+printer = {"mode": "tunneled", "print": "standby", "klippy": "ready", "notifier": False, "module": True,
+           "file": b"[gcode_macro OLD]\ngcode:\n  M117 old\n"}
 failed = 0
 
 
@@ -77,10 +78,22 @@ class FakePrinter(Fake):
             self.answer({"mode": printer["mode"], "screen": "happy"})
         elif self.path == "/api/host":
             self.answer({"app": "opencreator_notifier", "host": "printer"}, 200 if printer["notifier"] else 404)
+        elif self.path == "/server/files/config/notifier/notifier.cfg":
+            self.answer(printer["file"] or b"", 200 if printer["file"] else 404, "text/plain")
+        elif self.path == "/printer/objects/list":
+            self.answer({"result": {"objects": ["webhooks"] + ["oc_sbc_notifier"] * printer["module"]}})
+        elif self.path == "/printer/objects/query?configfile=config":
+            self.answer({"result": {"status": {"configfile": {"config": {"gcode_macro ON_PRINTER": {}, "gcode_macro old": {}, "mcu": {}}}}}})
         elif self.path == "/server/info":
             self.answer({"result": {"klippy_state": printer["klippy"], "klippy_connected": True}})
         else:
             self.answer({"result": {"status": {"print_stats": {"state": printer["print"], "filename": "soc.gcode"}}}})
+
+
+    def do_POST(self):
+        fields, printer["file"] = parse_form(self.headers["Content-Type"], self.rfile.read(int(self.headers["Content-Length"])))
+        printer["target"] = fields
+        self.answer({})
 
 
 creator = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakePrinter)
@@ -198,10 +211,28 @@ try:
               and call("/api/plugins", **cookie)[1]["plugins"][0]["count"] == 6 and len(call("/api/languages", **cookie)[1]["languages"]) == 2)
         found = call("/api/macros/existing", **cookie)[1]["macros"]
         check("macros found", [m["name"] for m in found["macros"]] == ["HELLO"] and len(found["warnings"]) == 1, found)
+        check("OLD taken from the printer at the first copy", [m["name"] for m in call("/api/macros/custom", **cookie)[1]["macros"]] == ["OLD"])
         mine = {"macros": [{"name": "MINE", "content": "[gcode_macro MINE]\ngcode:\n  M117 x"}]}
         check("custom macro written and removed", call("/api/macros/custom", mine, **cookie)[0] == 200
               and call("/api/macros/custom", **cookie)[1]["editable"] is True
-              and call("/api/macros/custom/MINE", method="DELETE", **cookie)[1]["macros"] == [])
+              and [m["name"] for m in call("/api/macros/custom/MINE", method="DELETE", **cookie)[1]["macros"]] == [])
+        # ---- the same macros on the printer, in SoC mode
+        call("/api/macros/preferences", {"name": "on_printer", "preferences": {"enabled": True, "notify": True}}, **cookie)
+        both = {"macros": [{"name": "OLD", "content": "[gcode_macro OLD]\ngcode:\n  M117 old"}] + mine["macros"]}
+        check("tunneled: copied later", call("/api/macros/custom", both, **cookie)[1]["sbc"]["status"] == "later" and b"MINE" not in printer["file"])
+        printer.update(mode="soc")
+        check("SoC: known", wait(lambda: call("/api/status", **cookie)[1]["mode"] == "SOC"))
+        check("SoC: copied", call("/api/macros/sync", {}, **cookie)[1]["sbc"] == {"status": "synced", "changed": True} and b"MINE" in printer["file"]
+              and printer["target"] == {"root": "config", "path": "notifier"}, printer)
+        check("SoC: nothing to copy again", call("/api/macros/sync", {}, **cookie)[1]["sbc"] == {"status": "synced", "changed": False})
+        check("SoC: the macros of the printer are listed", [m["name"] for m in call("/api/macros/existing", **cookie)[1]["macros"]["macros"]] == ["ON_PRINTER"])
+        printer["module"] = False
+        check("SoC: module missing on the printer", call("/api/macros/sync", {}, **cookie)[1]["sbc"]["status"] == "no_integration")
+        check("SoC: deleted there too", call("/api/macros/custom/MINE", method="DELETE", **cookie)[1]["sbc"]["changed"] and b"MINE" not in printer["file"])
+        check("the preference of a macro of the printer stays", call("/api/macro-watch")[1]["macros"] == ["ON_PRINTER"])
+        printer.update(mode="tunneled")
+        check("tunneled again", wait(lambda: call("/api/status", **cookie)[1]["mode"] == "TUNNELED"))
+        time.sleep(4)
         del got[:]
         call("/api/macros/preferences", {"name": "hello", "preferences": {"enabled": True, "notify": True, "screenshot": True}}, **cookie)
         call("/api/macro-event", {"name": "HELLO"}, **auth)

@@ -22,6 +22,7 @@ from logging.handlers import RotatingFileHandler
 from apprise_choice import valid_address
 from apprise_sender import local_available, send_to_all
 from macro_manager import delete_custom_macro, read_custom_macros, save_custom_macros, scan_existing_macros
+from macro_sync import printer_macros, push
 from net import by_ip
 from plugin_events import PluginEvents, Refused
 from printer import FIRST_ANSWER, Printer, address as printer_address
@@ -118,6 +119,7 @@ handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 logger.addHandler(handler)
 
 config_lock = threading.RLock()
+macro_lock = threading.Lock()
 config = {
     "services": [],
     "name": "Creator 5",
@@ -466,6 +468,44 @@ def send_notification(message, photo=False, service_ids=None):
 plugins = PluginEvents(get_config, change_config, deliver, printer.moonraker, (PRINTER_DATA, "/tmp"))
 
 
+def sync_macros():
+    """Copies the custom macros to the printer. In tunneled mode its Moonraker is off: later."""
+    if not printer.soc:
+        return {"status": "later" if os.path.exists(os.path.join(CONFIG_DIR, "notifier", "notifier.cfg")) else "no_file",
+                "changed": False}
+    if printer.quiet():
+        return None                 # the printer has its own notifier, with its own macros
+    with macro_lock:
+        return push(CONFIG_DIR, DATA, printer.moonraker())
+
+
+def macro_loop():
+    """At every switch to SoC mode, then once a minute."""
+    after = 0
+    while True:
+        try:
+            if not printer.soc:
+                after = 0
+            elif time.monotonic() >= after:
+                result = sync_macros() or {}
+                after = time.monotonic() + (15 if result.get("status") == "failed" else 60)
+        except Exception:
+            logger.exception("Custom macros not copied to the printer")
+            after = time.monotonic() + 60
+        time.sleep(5)
+
+
+def existing_macros():
+    """The macros of the Klipper in use."""
+    if printer.soc:
+        try:
+            custom = {m["name"].casefold() for m in read_custom_macros(CONFIG_DIR)}
+            return printer_macros(printer.moonraker(), custom)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return {"macros": [], "warnings": [{"file": "printer", "error": "Klipper of the printer not ready: %s" % exc}], "file_count": 0}
+    return scan_existing_macros(CONFIG_DIR)
+
+
 def set_status(**values):
     with state_lock:
         printer_state.update(values)
@@ -689,10 +729,14 @@ def monitor():
 
 
 
+def from_printer(handler):
+    return handler.client_address[0] == printer_address()
+
+
 def authenticate_relay(handler):
-    """Only klippy/oc_notifier.py, on this machine."""
+    """klippy/oc_notifier.py on this machine, or the module of the API Server on the printer (by its address)."""
     if not ipaddress.ip_address(handler.client_address[0]).is_loopback:
-        return False
+        return from_printer(handler)
     try:
         scheme, _, encoded = handler.headers.get("Authorization", "").partition(" ")
         name = base64.b64decode(encoded, validate=True).decode("utf-8").partition(":")[0]
@@ -777,6 +821,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/host":        # no login: the notifier of the printer asks it, to keep quiet in tunneled mode
             return self.send_json({"app": "opencreator_notifier", "host": "sbc"})
+
+        if route == "/api/macro-watch":     # asked by the module on the printer: which macros it has to report
+            if not from_printer(self) and not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                return self.send_json({"error": "Only for the printer"}, 403)
+            preferences = normalize_macro_preferences(get_config().get("macro_preferences", {}))
+            return self.send_json({"host": "sbc", "macros": sorted(
+                name for name, p in preferences.items() if p.get("enabled") and p.get("notify"))})
 
         if route not in ("/", "/opencreator-logo.png") and not self.require_auth():
             return
@@ -924,7 +975,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if route == "/api/macros/existing":
-            macros = scan_existing_macros(CONFIG_DIR)
+            macros = existing_macros()
             self.send_json({"macros": macros})
             return
 
@@ -1208,13 +1259,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if route == "/api/macros/sync":
-                return self.send_json({"sbc": None})        # Klipper is here: nothing to copy
+                return self.send_json({"sbc": sync_macros()})
 
             if route == "/api/macros/custom":
                 values = self.read_json()
                 macros = values.get("macros")
                 if not isinstance(macros, list):
                     raise ValueError("Macros must be a list")
+                before = {m["name"].upper() for m in read_custom_macros(CONFIG_DIR)}
                 save_custom_macros(CONFIG_DIR, macros)
                 active_keys = {
                     str(item.get("name", "")).strip().upper()
@@ -1228,13 +1280,13 @@ class Handler(BaseHTTPRequestHandler):
                     preferences = normalize_macro_preferences(
                         config.get("macro_preferences", {})
                     )
-                    keep_keys = active_keys | existing_keys
+                    gone = before - active_keys - existing_keys     # only of the macros deleted now: others can be on the printer
                     config["macro_preferences"] = {
                         key: value for key, value in preferences.items()
-                        if key in keep_keys
+                        if key not in gone
                     }
                     save_config()
-                self.send_json({"ok": True, "macros": read_custom_macros(CONFIG_DIR)})
+                self.send_json({"ok": True, "macros": read_custom_macros(CONFIG_DIR), "sbc": sync_macros()})
                 return
 
             if route == "/api/config":
@@ -1483,9 +1535,10 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             deleted = delete_custom_macro(CONFIG_DIR, name)
+            copied = sync_macros()
             if deleted is False:
                 return self.send_json({"error": "Custom macro not found"}, 404)
-            self.send_json({"ok": True, "macros": read_custom_macros(CONFIG_DIR)})
+            self.send_json({"ok": True, "macros": read_custom_macros(CONFIG_DIR), "sbc": copied})
         except ValueError as exc:
             self.send_json({"error": str(exc)}, 400)
         except Exception:
@@ -1502,6 +1555,7 @@ def main():
     load_config()
     relay_token()
     printer.start()
+    threading.Thread(target=macro_loop, daemon=True, name="macro-sync").start()
     threading.Thread(target=monitor, daemon=True, name="moonraker-monitor").start()
     server = Server((WEB_HOST, WEB_PORT), Handler)
     logger.info("OpenCreator Notifier started; Moonraker: %s; Web: %s:%d",
