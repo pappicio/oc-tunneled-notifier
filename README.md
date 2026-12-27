@@ -1,7 +1,7 @@
 # OC Tunneled Notifier
 
 [OpenCreator Notifier](https://github.com/pappicio/opencreator_notifier) for the **SBC** (Raspberry, Radxa, Orange Pi...)
-of a Creator 5 in **tunneled mode**: notifications of the print, of the macros and of the other plugins, with the photo of
+of a Creator 5, in **tunneled and in SoC mode**: notifications of the print, of the macros and of the other plugins, with the photo of
 the camera, on 15 services. In Python, standard library only: nothing runs on the printer.
 
 > **Disclaimer:** use this plugin at your own risk. The author takes no responsibility for any damage to the printer, to
@@ -9,8 +9,8 @@ the camera, on 15 services. In Python, standard library only: nothing runs on th
 
 | Where | Plugin |
 |---|---|
-| SBC, tunneled mode | this one |
-| Printer (SoC mode) | [opencreator_notifier](https://github.com/pappicio/opencreator_notifier), in native C |
+| SBC | this one |
+| Printer | [opencreator_notifier](https://github.com/pappicio/opencreator_notifier), in native C |
 
 ## Install
 
@@ -36,9 +36,16 @@ installed, asking first. It also removes the part that the printer's notifier ha
 one: the settings are the same.
 
 **One notifier is enough.** If the printer already has [opencreator_notifier](https://github.com/pappicio/opencreator_notifier),
-the installer says so and stops. This one works in tunneled mode only; if you also print in SoC mode, use the one of the
-printer, which works in both. [OC Spaghetti](https://github.com/pappicio/oc-spaghetti) 0.4.0 or later finds the notifier by
+the installer says so and stops. Both work in tunneled and in SoC mode; if both are there anyway, in SoC mode this one keeps
+quiet. [OC Spaghetti](https://github.com/pappicio/oc-spaghetti) 0.4.0 or later finds the notifier by
 itself, wherever it is.
+
+## Tunneled and SoC mode
+
+The notifier asks the API Server of the printer for the mode, every 5 seconds, and follows the Moonraker in use: the one of
+the SBC in tunneled mode, the one of the printer (port 7125) in SoC mode. The SBC has to stay on. In SoC mode the
+notifications of the prints and of the other plugins work as always; the ones of the **macros** do not, because the Klipper
+of the printer does not have the module that reports them.
 
 ## What it does
 
@@ -68,6 +75,7 @@ the internet.
 | | |
 |---|---|
 | `app/notifier.py` | the service: page, API, Moonraker monitor |
+| `app/printer.py` | SoC or tunneled mode: which Moonraker to follow |
 | `app/plugin_events.py` | notifications of the other plugins |
 | `app/apprise_sender.py`, `app/oc_sender.py` | delivery, through Apprise here or on another machine |
 | `klippy/oc_notifier.py` | Klipper module: tells the service which macros are run |

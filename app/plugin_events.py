@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 from net import resolve
+from printer import address as printer_address
 
 logger = logging.getLogger("opencreator.notifier")
 MAX_PLUGINS = 50
@@ -20,7 +21,6 @@ RATE, RATE_SECONDS = 6, 60          # notifications of one plugin
 QUEUE = 8                           # waiting, all plugins
 IMAGE_MAX = 2 * 1024 * 1024
 TRUST_TTL = 60
-PRINTER = "opencreatorsoc.local"
 
 
 class Refused(Exception):
@@ -84,7 +84,7 @@ class PluginEvents:
 
     def _fetch_trust(self):
         try:
-            with urllib.request.urlopen(self.moonraker + "/server/config", timeout=5) as r:
+            with urllib.request.urlopen(self.moonraker() + "/server/config", timeout=5) as r:
                 auth = json.load(r)["result"]["config"].get("authorization") or {}
         except Exception as exc:
             logger.warning("Trusted clients not available from Moonraker: %s", exc)
@@ -111,7 +111,7 @@ class PluginEvents:
             except ValueError:
                 if entry and "/" not in entry and resolve(entry) == str(ip):
                     return True
-        return resolve(PRINTER) == str(ip)
+        return printer_address() == str(ip)
 
     # ---- the list of known plugins
 
@@ -259,7 +259,7 @@ class PluginEvents:
         logger.info("Plugin macro: %s", macro)
         try:
             request = urllib.request.Request(
-                self.moonraker + "/printer/gcode/script", data=json.dumps({"script": macro}).encode("utf-8"),
+                self.moonraker() + "/printer/gcode/script", data=json.dumps({"script": macro}).encode("utf-8"),
                 headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(request, timeout=120):
                 pass

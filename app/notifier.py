@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenCreator Notifier for the SBC (tunneled mode): web page and API on port 8888, Moonraker monitor, macros,
+"""OpenCreator Notifier for the SBC, for prints in tunneled and in SoC mode: web page and API on port 8888, Moonraker monitor, macros,
 notifications of the other plugins. Standard library only; Apprise runs in a child process, or on another machine."""
 import base64
 import hmac
@@ -24,6 +24,7 @@ from apprise_sender import local_available, send_to_all
 from macro_manager import delete_custom_macro, read_custom_macros, save_custom_macros, scan_existing_macros
 from net import by_ip
 from plugin_events import PluginEvents, Refused
+from printer import FIRST_ANSWER, Printer, address as printer_address
 from provider_manager import get_provider_definitions, validate_service
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -277,8 +278,11 @@ def why_not_sending(cfg):
     return None
 
 
-def moonraker_query():
-    url = MOONRAKER + (
+printer = Printer(MOONRAKER)
+
+
+def moonraker_query(moonraker):
+    url = moonraker + (
         "/printer/objects/query?"
         "print_stats&display_status&virtual_sdcard&extruder&heater_bed"
     )
@@ -288,8 +292,8 @@ def moonraker_query():
     return payload["result"]["status"]
 
 
-def moonraker_server_info():
-    req = urllib.request.Request(MOONRAKER + "/server/info")
+def moonraker_server_info(moonraker):
+    req = urllib.request.Request(moonraker + "/server/info")
     with urllib.request.urlopen(req, timeout=5) as response:
         payload = json.loads(response.read().decode("utf-8"))
     return payload["result"]
@@ -438,9 +442,10 @@ def deliver(message, subtitle=None, attachment=None, photo=False, service_ids=No
         if photo and not attachment:
             attachment = capture_snapshot(cfg)
         title = str(cfg.get("name", "")).strip() or "Creator 5"
+        tag = "[SOC] " if printer.soc else "[Tunneled] "
         if subtitle:
             title += " - " + subtitle
-        for result in send_to_all(services, title, "[Tunneled] " + message, attachment, cfg.get("apprise_server", "")):
+        for result in send_to_all(services, title, tag + message, attachment, cfg.get("apprise_server", "")):
             if result["success"]:
                 logger.info("Notification sent: %s", result["name"])
             else:
@@ -458,7 +463,7 @@ def send_notification(message, photo=False, service_ids=None):
     deliver(message, photo=photo, service_ids=service_ids)
 
 
-plugins = PluginEvents(get_config, change_config, deliver, MOONRAKER, (PRINTER_DATA, "/tmp"))
+plugins = PluginEvents(get_config, change_config, deliver, printer.moonraker, (PRINTER_DATA, "/tmp"))
 
 
 def set_status(**values):
@@ -496,14 +501,23 @@ def monitor():
         save_monitor_boot_id(boot_id)
 
     was_dormant = False
+    printer.known.wait(FIRST_ANSWER)
+    soc = printer.soc
+    failing = False
 
     while True:
         cfg = get_config()
         interval = max(2, min(30, int(cfg.get("poll_interval", 3))))
 
-        if not cfg.get("enable_service", True):
+        if printer.soc != soc:          # Klipper moved to the other machine: its start there is a new start
+            soc = printer.soc
+            previous_state, previous_filename, last_progress = None, "", 0
+            previous_moonraker_connected, previous_klippy_state = False, None
+
+        quiet = printer.quiet()
+        if quiet or not cfg.get("enable_service", True):
             if not was_dormant:
-                logger.info("Monitoring suspended: the service is disabled")
+                logger.info("Monitoring suspended: %s", "the printer has its own notifier" if quiet else "the service is disabled")
             was_dormant = True
 
             previous_state = None
@@ -513,7 +527,7 @@ def monitor():
             previous_klippy_state = None
 
             set_status(
-                connection="Disabled",
+                connection="On the printer" if quiet else "Disabled",
                 state="unknown",
                 filename="",
                 progress=0,
@@ -527,7 +541,8 @@ def monitor():
             was_dormant = False
 
         try:
-            server_info = moonraker_server_info()
+            moonraker = printer.moonraker()
+            server_info = moonraker_server_info(moonraker)
             klippy_state = str(
                 server_info.get("klippy_state", "unknown")
             ).lower()
@@ -545,7 +560,7 @@ def monitor():
                 )
 
                 if startup_event:
-                    ip_address = local_ip_address()
+                    ip_address = (printer_address() if soc else None) or local_ip_address()
                     send_event_notification(
                         "printer_started",
                         notification_text("printer_started", ip=ip_address)
@@ -560,7 +575,7 @@ def monitor():
                         save_monitor_boot_id(boot_id)
                         boot_changed = False
 
-                status = moonraker_query()
+                status = moonraker_query(moonraker)
                 stats = status.get("print_stats", {})
                 display = status.get("display_status", {})
                 sdcard = status.get("virtual_sdcard", {})
@@ -658,13 +673,16 @@ def monitor():
             else:
                 set_status(connection="Connected", state="unknown")
 
+            failing = False
             previous_moonraker_connected = True
             previous_klippy_state = klippy_state
 
         except Exception as exc:
             set_status(connection="Disconnected")
+            if previous_moonraker_connected is not False or not failing:      # once, not at every try
+                logger.warning("Moonraker of the %s does not answer: %s", "printer" if soc else "SBC", exc)
+            failing = True
             previous_moonraker_connected = False
-            logger.warning("Moonraker polling failed: %s", exc)
 
         time.sleep(interval)
 
@@ -859,7 +877,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/status":
             with state_lock:
                 status = dict(printer_state)
-            status.update(mode="TUNNELED", host="sbc")
+            status.update(mode=printer.mode().upper(), host="sbc")
             self.send_json(status)
             return
 
@@ -1483,6 +1501,7 @@ class Server(ThreadingHTTPServer):
 def main():
     load_config()
     relay_token()
+    printer.start()
     threading.Thread(target=monitor, daemon=True, name="moonraker-monitor").start()
     server = Server((WEB_HOST, WEB_PORT), Handler)
     logger.info("OpenCreator Notifier started; Moonraker: %s; Web: %s:%d",

@@ -31,7 +31,7 @@ one_only() {
         return 0
     fi
     say "STOP: the notifier is already installed on the printer ($OTHER), and one is enough. Nothing was installed here."
-    say "That one works in SoC and in tunneled mode; this one works in tunneled mode only. To use this one instead:"
+    say "Both work in SoC and in tunneled mode. To use this one instead:"
     say "  on the printer:  oc-plugin remove opencreator_notifier"
     say "  on the SBC:      oc-plugin install https://github.com/pappicio/oc-tunneled-notifier"
     exit 1

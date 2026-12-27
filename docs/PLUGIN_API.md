@@ -24,7 +24,7 @@ That is all a plugin needs: no token, no Moonraker address. On the SBC the notif
 
 ## Who can call
 
-The SBC itself, the printer (`opencreatorsoc.local`), and the `trusted_clients` of the SBC's Moonraker, read by the
+The SBC itself, the printer (`opencreatorsoc.local`), and the `trusted_clients` of the Moonraker in use, read by the
 notifier every 60 seconds (with `force_logins` only the first two).
 
 **Whoever Moonraker trusts can send notifications and run macros from here too.** If you open

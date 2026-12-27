@@ -20,6 +20,7 @@ from sbc_local import strip  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0" + b"x" * 5000
 got, scripts, state = [], [], {"print": "standby"}
+printer = {"mode": "tunneled", "print": "standby", "klippy": "ready", "notifier": False}
 failed = 0
 
 
@@ -68,6 +69,22 @@ def wait(test, seconds=15):
     return test()
 
 
+class FakePrinter(Fake):
+    """API Server, Moonraker and notifier of the printer, on one port."""
+
+    def do_GET(self):
+        if self.path == "/api/status":
+            self.answer({"mode": printer["mode"], "screen": "happy"})
+        elif self.path == "/api/host":
+            self.answer({"app": "opencreator_notifier", "host": "printer"}, 200 if printer["notifier"] else 404)
+        elif self.path == "/server/info":
+            self.answer({"result": {"klippy_state": printer["klippy"], "klippy_connected": True}})
+        else:
+            self.answer({"result": {"status": {"print_stats": {"state": printer["print"], "filename": "soc.gcode"}}}})
+
+
+creator = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakePrinter)
+threading.Thread(target=creator.serve_forever, daemon=True).start()
 fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 FAKE = "http://127.0.0.1:%d" % fake.server_port
@@ -83,12 +100,13 @@ with open(os.path.join(data, "config.json"), "w") as f:
     json.dump({"services": [{"id": "a", "name": "Good", "provider": "ntfy", "url": "ntfy://good", "enabled": True,
                              "settings": {"server_url": "https://ntfy.sh", "topic": "x"}}],
                "apprise_server": FAKE, "snapshot_url": FAKE + "/?action=snapshot", "poll_interval": 2,
-               "events": {"complete": False}, "event_screenshots": {"started": True, "paused": False}}, f)
+               "events": {"complete": False}, "event_screenshots": {"started": True, "paused": False, "printer_started": True}}, f)
 probe = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 PORT = probe.server_port
 probe.server_close()
 env = dict(os.environ, HOME=home, OC_DATA_DIR=data, OC_CONFIG_DIR=config, OC_LOG_FILE=log, OC_MOONRAKER_URL=FAKE,
-           OC_WEB_PORT=str(PORT), OC_PY_SENDER=os.path.join(home, "none"), PYTHONDONTWRITEBYTECODE="1")
+           OC_WEB_PORT=str(PORT), OC_PY_SENDER=os.path.join(home, "none"), OC_PRINTER_HOST="127.0.0.1",
+           **{"OC_PRINTER_%s_PORT" % n: str(creator.server_port) for n in ("API", "MOONRAKER", "NOTIFIER")}, PYTHONDONTWRITEBYTECODE="1")
 service = subprocess.Popen([sys.executable, os.path.join(ROOT, "app", "notifier.py")], env=env, stdout=subprocess.DEVNULL)
 
 
@@ -126,6 +144,28 @@ try:
     time.sleep(5)
     check("disabled event not sent", len(got) == 2, got)
 
+    del got[:]
+    printer.update(mode="soc", klippy="startup")
+    time.sleep(9)
+    check("SoC: nothing until Klipper of the printer is ready", got == [], got)
+    printer["klippy"] = "ready"
+    check("SoC: Klipper started, with photo", wait(lambda: got) and got[0][2].startswith("[SOC] ") and "127.0.0.1" in got[0][2]
+          and got[0][3] == JPEG, got)
+    printer["print"] = "printing"
+    check("SoC: print started, with photo", wait(lambda: len(got) > 1) and got[1][2:] == ("[SOC] Print started: soc.gcode", JPEG), got)
+    printer["mode"] = None
+    time.sleep(6)
+    printer["print"] = "paused"
+    check("SoC: API Server silent, the mode stays", wait(lambda: len(got) > 2) and got[2][2] == "[SOC] Print paused: soc.gcode", got)
+    printer.update(mode="tunneled", print="standby")
+    check("back in tunneled mode", wait(lambda: len(got) > 3) and got[3][2].startswith("[Tunneled] "), got)
+    printer.update(mode="soc", notifier=True)
+    time.sleep(8)
+    printer["print"] = "printing"
+    time.sleep(5)
+    check("SoC: quiet if the printer has its own notifier", len(got) == 4, got)
+    printer.update(mode="tunneled", notifier=False, print="standby")
+    wait(lambda: len(got) > 4)
     del got[:]
     code, reply = call("/api/plugin-event", {"source": "p1", "message": "Hi", "title": "T", "photo": True, "macro": "PAUSE"})
     check("plugin event accepted", code == 200 and reply == {"ok": True, "accepted": True, "image": True}, reply)
