@@ -1,11 +1,12 @@
 {
   "id": "oc-tunneled-notifier",
   "name": "OC Tunneled Notifier",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "For the SBC: OpenCreator Notifier, follows the prints in tunneled and in SoC mode. Print, macro and plugin notifications with photo on Telegram, Discord, ntfy, Home Assistant and more (15 providers), through Apprise on the SBC or on another machine.",
   "author": "pappicio",
   "homepage": "https://github.com/pappicio/oc-tunneled-notifier",
   "requires": {
+    "models": ["Creator5", "Creator5Pro"],
     "modes": ["sbc"]
   },
   "open_link": "http://opencreatorsbc.local:8888/",

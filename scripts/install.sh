@@ -23,21 +23,9 @@ done
 . "$PLUGIN_DIR/scripts/env.sh"
 "$BASE_PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { say "ERROR: Python 3.9 or newer is needed."; exit 1; }
 
-# One notifier is enough: with the one of the printer installed, this one is not. An update only says it.
-one_only() {
-    OTHER="$("$BASE_PYTHON" -I "$PLUGIN_DIR/app/other_notifier.py" opencreator_notifier ${2:+"$2"} 2>/dev/null)" || return 0
-    if [ "$1" = --update ]; then
-        say "NOTE: the printer ($OTHER) has its own notifier too. One is enough: remove one of the two."
-        return 0
-    fi
-    say "STOP: the notifier is already installed on the printer ($OTHER), and one is enough. Nothing was installed here."
-    say "Both work in SoC and in tunneled mode. To use this one instead:"
-    say "  on the printer:  oc-plugin remove opencreator_notifier"
-    say "  on the SBC:      oc-plugin install https://github.com/pappicio/oc-tunneled-notifier"
-    exit 1
-}
+# There is one for the printer too, and only one of the two is installed. An update only says it.
 [ "${1:-}" = --update ] || say "Looking for a notifier on the printer..."
-one_only "${1:-}"
+sh "$PLUGIN_DIR/scripts/oc-side.sh" only opencreator_notifier "OC Notifier" 8888 "${1:-}"
 
 # the question first, then everything that takes time
 if [ "${1:-}" != --update ]; then
@@ -48,10 +36,7 @@ if [ "${1:-}" != --update ]; then
 fi
 
 say "[1/4] The printer and the SBC: mDNS, API Server, Mode Monitor"
-OC_PEER_OUT="$(mktemp)"; export OC_PEER_OUT       # its answers
 sh "$PLUGIN_DIR/scripts/oc-peer.sh" sbc "${1:-}" || true
-PEER_IP="$(sed -n 's/^HOST=//p' "$OC_PEER_OUT")"; rm -f "$OC_PEER_OUT"
-[ "${1:-}" = --update ] || one_only "" "$PEER_IP"   # again, with the address just given for the printer
 
 say "[2/4] Settings folder: $DATA_DIR"
 mkdir -p "$DATA_DIR"
