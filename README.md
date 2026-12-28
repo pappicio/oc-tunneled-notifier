@@ -62,6 +62,20 @@ they are reported by a Klipper module that comes with [API Server](https://githu
 
 The camera is the one of the printer: `http://opencreatorsoc.local:8080/?action=snapshot`, it can be changed in the page.
 
+## On the touchscreen
+
+With [HappyScreen](https://opencreatorcfw.github.io/happyscreen/) 0.8.0 or newer the printer's touchscreen can have a **Notifier**
+page. Turn on **Add to HappyScreen** in the web page and tick what you want there; it is saved at once. It is off until you want it.
+On the screen: **Settings**, **HappyPlugins**, or hold a widget on the home screen and add **Notifier**.
+
+- It can switch all the notifications on and off, or only one service, one event or the other plugins; send a test and a picture of
+  now, and it says if a service refused it.
+- **There is no login on the touchscreen**: who can touch it, or use the Moonraker of the printer, can use what you ticked. It shows
+  only the names of the services, never addresses or tokens.
+- The choice is kept on the printer, so it is the same for this plugin and for opencreator_notifier.
+- The page talks with this plugin through Moonraker, never through Klipper, and only while it is open. The API Server of the printer
+  (1.25.0 or newer) puts it there and takes it away.
+
 ## Apprise on another machine
 
 To change the choice, in the plugin folder: `sh scripts/apprise_setup.sh`, then `oc-plugin restart oc-tunneled-notifier`. The
@@ -79,6 +93,7 @@ the internet.
 | | |
 |---|---|
 | `app/notifier.py` | the service: page, API, Moonraker monitor |
+| `app/screen.py`, `app/happypage.py`, `app/happyscreen.py` | the page on the touchscreen of the printer |
 | `app/printer.py` | SoC or tunneled mode: which Moonraker to follow |
 | `app/macro_sync.py` | custom macros copied to the printer |
 | `app/plugin_events.py` | notifications of the other plugins |

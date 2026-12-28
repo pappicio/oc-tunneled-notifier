@@ -11,6 +11,7 @@ import pwd
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -21,12 +22,14 @@ from logging.handlers import RotatingFileHandler
 
 from apprise_choice import valid_address
 from apprise_sender import local_available, send_to_all
+from happyscreen import ask as ask_printer
 from macro_manager import delete_custom_macro, read_custom_macros, save_custom_macros, scan_existing_macros
 from macro_sync import Bridge, Moonraker, pending, printer_macros, push
 from net import by_ip
 from plugin_events import PluginEvents, Refused
-from printer import FIRST_ANSWER, Printer, address as printer_address
+from printer import API_PORT, FIRST_ANSWER, Printer, address as printer_address
 from provider_manager import get_provider_definitions, validate_service
+from screen import PAGE, Screen
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRINTER_DATA = os.path.expanduser("~/printer_data")
@@ -430,8 +433,8 @@ def capture_snapshot(cfg):
         return None
 
 
-def deliver(message, subtitle=None, attachment=None, photo=False, service_ids=None):
-    """Sends now. attachment: a temporary file, removed here. True if a picture went with the message."""
+def deliver(message, subtitle=None, attachment=None, photo=False, service_ids=None, results=None):
+    """Sends now. attachment: a temporary file, removed here. True if a picture went with the message. results: a list to fill."""
     try:
         cfg = get_config()
         if not cfg.get("enable_service", True):
@@ -448,6 +451,8 @@ def deliver(message, subtitle=None, attachment=None, photo=False, service_ids=No
         if subtitle:
             title += " - " + subtitle
         for result in send_to_all(services, title, tag + message, attachment, cfg.get("apprise_server", "")):
+            if results is not None:
+                results.append(result)
             if result["success"]:
                 logger.info("Notification sent: %s", result["name"])
             else:
@@ -466,6 +471,23 @@ def send_notification(message, photo=False, service_ids=None):
 
 
 plugins = PluginEvents(get_config, change_config, deliver, printer.moonraker, (PRINTER_DATA, "/tmp"))
+
+
+def screen_send(message, photo):
+    results = []
+    deliver(message, photo=photo, results=results)
+    return results
+
+
+def screen_status():
+    with state_lock:
+        return dict(printer_state)
+
+
+with open(os.path.join(ROOT, "opencreator-plugin.json"), encoding="utf-8") as _f:
+    VERSION = json.load(_f)["version"]
+screen = Screen(get_config, change_config, screen_send, screen_status, lambda: notification_text("test_message"), VERSION,
+                os.path.join(DATA, "screen.json"), printer_address, printer.moonraker, logger.info, threading.Event(), API_PORT)
 
 
 def sync_macros():
@@ -948,6 +970,9 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/plugins":
             return self.send_json(plugins.view())
 
+        if route == "/api/screen":
+            return self.send_json(screen.for_web(screen.fresh()))
+
         if route == "/api/config":
             cfg = get_config()
             self.send_json({
@@ -1136,6 +1161,9 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
+            if route == "/api/screen":
+                return self.send_json(screen.for_web(screen.set(self.read_json())))
+
             if route == "/api/plugins":
                 values = self.read_json()
                 if "id" not in values and "enabled" in values:
@@ -1411,6 +1439,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Language pack not found")
                     config["language"] = selected_language
                     save_config()
+                screen.edited()             # another name, one service less
 
                 self.send_json({"ok": True})
                 return
@@ -1561,9 +1590,16 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
+    if "--remove-page" in sys.argv[1:]:
+        try:
+            print(ask_printer(printer_address(), API_PORT, "cmd/oc-happyscreen", json.dumps({"remove": PAGE}).encode()).get("stdout", "").strip())
+        except (OSError, ValueError):
+            pass                    # no page there, or the printer is off
+        return
     load_config()
     relay_token()
     printer.start()
+    screen.start()
     threading.Thread(target=macro_loop, daemon=True, name="macro-sync").start()
     threading.Thread(target=monitor, daemon=True, name="moonraker-monitor").start()
     server = Server((WEB_HOST, WEB_PORT), Handler)
