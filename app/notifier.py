@@ -40,6 +40,7 @@ CONFIG_FILE = os.path.join(DATA, "config.json")
 SECRETS_FILE = os.path.join(DATA, "moonraker.secrets")
 MONITOR_STATE_FILE = os.path.join(DATA, "monitor-state.json")
 LANG_DIR = os.path.join(ROOT, "web", "languages")
+USER_LANG_DIR = os.path.join(DATA, "languages")      # uploaded from the page: outside the git folder, updates leave them alone
 MOONRAKER = (os.environ.get("OC_MOONRAKER_URL") or "http://127.0.0.1:7125").rstrip("/")
 WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.environ.get("OC_WEB_PORT") or 8888)
@@ -366,12 +367,26 @@ def save_monitor_boot_id(boot_id):
 
 
 
+def language_file(name):
+    """An uploaded language comes before the one of the plugin."""
+    uploaded = os.path.join(USER_LANG_DIR, name)
+    return uploaded if os.path.isfile(uploaded) else os.path.join(LANG_DIR, name)
+
+
+def language_names():
+    names = set()
+    for folder in (LANG_DIR, USER_LANG_DIR):
+        if os.path.isdir(folder):
+            names.update(name for name in os.listdir(folder) if name.endswith(".json"))
+    return sorted(names)
+
+
 def load_language_pack(code):
     code = str(code or "en")
     if not re.fullmatch(r"[a-z]{2}(?:-[A-Z]{2})?", code):
         code = "en"
 
-    path = os.path.join(LANG_DIR, code + ".json")
+    path = language_file(code + ".json")
     try:
         with open(path, "r", encoding="utf-8") as f:
             pack = json.load(f)
@@ -1029,12 +1044,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/languages":
             items = []
-            os.makedirs(LANG_DIR, exist_ok=True)
-            for filename in sorted(os.listdir(LANG_DIR)):
-                if not filename.endswith(".json"):
-                    continue
+            for filename in language_names():
                 try:
-                    with open(os.path.join(LANG_DIR, filename), encoding="utf-8") as f:
+                    with open(language_file(filename), encoding="utf-8") as f:
                         pack = json.load(f)
                     if (pack.get("version") != 2 or
                             not isinstance(pack.get("interface"), dict) or
@@ -1055,7 +1067,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[a-z]{2}(?:-[A-Z]{2})?", code):
                 self.send_error(400)
                 return
-            path = os.path.join(LANG_DIR, code + ".json")
+            path = language_file(code + ".json")
             try:
                 with open(path, "rb") as f:
                     body = f.read()
@@ -1198,13 +1210,11 @@ class Handler(BaseHTTPRequestHandler):
                 with open(os.path.join(LANG_DIR, "en.json"), "r", encoding="utf-8") as f:
                     reference = json.load(f)
 
-                if set(interface) != set(reference["interface"]):
-                    raise ValueError("Interface keys do not match the English template")
+                # texts may be missing (they are shown in English) or be of another version
+                if not set(interface) & set(reference["interface"]):
+                    raise ValueError("This is not a language of the notifier")
 
-                if set(notifications) != set(reference["notifications"]):
-                    raise ValueError("Notification keys do not match the English template")
-
-                for key in reference["notifications"]:
+                for key in set(reference["notifications"]) & set(notifications):
                     expected = sorted(re.findall(
                         r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}",
                         reference["notifications"][key]
@@ -1215,8 +1225,8 @@ class Handler(BaseHTTPRequestHandler):
                     ))
                     if expected != actual:
                         raise ValueError("Invalid notification placeholders: " + key)
-                os.makedirs(LANG_DIR, exist_ok=True)
-                target = os.path.join(LANG_DIR, code + ".json")
+                os.makedirs(USER_LANG_DIR, exist_ok=True)
+                target = os.path.join(USER_LANG_DIR, code + ".json")
                 temporary = target + ".tmp"
                 with open(temporary, "w", encoding="utf-8") as f:
                     json.dump(pack, f, ensure_ascii=False, indent=2)
@@ -1435,7 +1445,7 @@ class Handler(BaseHTTPRequestHandler):
                     selected_language = str(values.get("language", config.get("language", "en")))
                     if not re.fullmatch(r"[a-z]{2}(?:-[A-Z]{2})?", selected_language):
                         raise ValueError("Invalid language code")
-                    if not os.path.isfile(os.path.join(LANG_DIR, selected_language + ".json")):
+                    if not os.path.isfile(language_file(selected_language + ".json")):
                         raise ValueError("Language pack not found")
                     config["language"] = selected_language
                     save_config()

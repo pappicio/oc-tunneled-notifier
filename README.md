@@ -58,9 +58,18 @@ they are reported by a Klipper module that comes with [API Server](https://githu
 - Other plugins: one HTTP call, see [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
 - Services: Bark, Discord, Email (SMTP), Google Chat, Gotify, Home Assistant, Matrix, Mattermost, Microsoft Teams, ntfy, Prowl,
   Pushover, Pushsafer, Slack, Telegram.
-- Page in English and Italian; other languages can be uploaded.
+- Page in English, French and Italian; other languages can be added, see [Languages](#languages).
 
 The camera is the one of the printer: `http://opencreatorsoc.local:8080/?action=snapshot`, it can be changed in the page.
+
+## Languages
+
+A language is one file, `web/languages/<code>.json`, and the page lists all the ones it finds. To add one:
+
+1. Download English from the page, translate the texts, set `code` (`de`, `pt-BR`), `name` and `native_name`. What is between `{ }` stays as it is.
+2. Upload it from the page (it is kept in the data folder, updates do not touch it), or put it in `web/languages/` to have it in the plugin.
+
+Texts that are missing are shown in English.
 
 ## On the touchscreen
 

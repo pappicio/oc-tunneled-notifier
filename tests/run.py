@@ -219,7 +219,16 @@ try:
         settings = call("/api/config", **cookie)[1]
         check("config", settings["apprise_server"] == FAKE and settings["apprise_local"] is False)
         check("page data", call("/api/status", **cookie)[1]["host"] == "sbc" and len(call("/api/providers", **cookie)[1]["providers"]) == 15
-              and call("/api/plugins", **cookie)[1]["plugins"][0]["count"] == 6 and len(call("/api/languages", **cookie)[1]["languages"]) == 2)
+              and call("/api/plugins", **cookie)[1]["plugins"][0]["count"] == 6 and len(call("/api/languages", **cookie)[1]["languages"]) == 3)
+        pack = {"code": "de", "name": "German", "native_name": "Deutsch", "version": 2, "interface": {"title": "x" * 40000, "other": "y"},
+                "notifications": {"print_started": "Los: {filename}"}}
+        check("language uploaded, with texts missing", call("/api/languages", pack, **cookie)[0] == 200
+              and os.path.isfile(os.path.join(data, "languages", "de.json")) and call("/api/languages/de.json", **cookie)[1]["code"] == "de"
+              and [x["code"] for x in call("/api/languages", **cookie)[1]["languages"]] == ["de", "en", "fr", "it"])
+        check("wrong languages refused", all(call("/api/languages", dict(pack, **bad), **cookie)[0] == 400 for bad in (
+            {"interface": {"zz": "x"}}, {"notifications": {"print_started": "Los"}}, {"code": "../x"}, {"version": 1})))
+        check("language chosen", call("/api/config", {"language": "de"}, **cookie)[0] == 200
+              and call("/api/config", {"language": "es"}, **cookie)[0] == 400 and call("/api/config", {"language": "en"}, **cookie)[0] == 200)
         found = call("/api/macros/existing", **cookie)[1]["macros"]
         check("macros found", [m["name"] for m in found["macros"]] == ["HELLO"] and len(found["warnings"]) == 1, found)
         check("OLD taken from the printer at the first copy", [m["name"] for m in call("/api/macros/custom", **cookie)[1]["macros"]] == ["OLD"])
