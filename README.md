@@ -24,11 +24,11 @@ It asks where **Apprise** (the program that delivers the notifications) runs:
 2. **on another machine of your network**, by IP address: nothing is installed here. If that machine has no Apprise
    server, the installer offers to install it there over SSH.
 
-Then open `http://opencreatorsbc.local:8888/` (also in the Mainsail menu, "OC Notifier") and log in with the user the plugin
+Then open `http://<SBC IP>:8888/` (also in the Mainsail menu, "OC Notifier") and log in with the user the plugin
 runs as. Update with `oc-plugin update oc-tunneled-notifier` (it asks nothing), remove with
 `oc-plugin remove oc-tunneled-notifier`: the settings stay in `~/printer_data/opencreator_notifier_data`.
 
-**What the installer checks**: mDNS and Mode Monitor on the SBC, mDNS and API Server on the printer; what is missing is
+**What the installer checks**: Mode Monitor on the SBC, API Server on the printer; what is missing is
 installed, asking first. It also removes the part that the printer's notifier had put on the SBC (backup in
 `~/printer_data/config/backup`). Python 3.9 or newer is needed.
 
@@ -60,7 +60,7 @@ they are reported by a Klipper module that comes with [API Server](https://githu
   Pushover, Pushsafer, Slack, Telegram.
 - Page in English, French and Italian; other languages can be added, see [Languages](#languages).
 
-The camera is the one of the printer: `http://opencreatorsoc.local:8080/?action=snapshot`, it can be changed in the page.
+The camera is the one of the printer: `http://<printer IP>:8080/?action=snapshot`, it can be changed in the page.
 
 ## Languages
 

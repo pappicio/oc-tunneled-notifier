@@ -12,6 +12,7 @@ import urllib.request
 import uuid
 import zlib
 
+import oc_net
 from macro_manager import read_custom_macros, save_custom_macros
 
 logger = logging.getLogger("opencreator.notifier")
@@ -63,7 +64,7 @@ class Bridge:
     def _run(self, asked):
         request = urllib.request.Request("%s/api/cmd/%s" % (self.url, self.COMMAND), json.dumps(asked).encode(),
                                          {"Content-Type": "application/json", "X-OC-Timeout": "20"}, method="POST")
-        with urllib.request.urlopen(request, timeout=25) as r:
+        with oc_net.send(request, timeout=25) as r:
             answer = json.load(r)
         if not answer.get("success"):
             raise ValueError(str(answer.get("stderr") or "no answer").strip()[-200:])
