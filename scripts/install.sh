@@ -35,7 +35,7 @@ if [ "${1:-}" != --update ]; then
     export OC_APPRISE OC_APPRISE_ASKED
 fi
 
-say "[1/4] The printer and the SBC: mDNS, API Server, Mode Monitor"
+say "[1/4] The printer and the SBC: API Server, Mode Monitor"
 sh "$PLUGIN_DIR/scripts/oc-peer.sh" sbc "${1:-}" || true
 
 say "[2/4] Settings folder: $DATA_DIR"

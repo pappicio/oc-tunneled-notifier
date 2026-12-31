@@ -7,5 +7,5 @@ BASE_PYTHON="$(command -v python3 || echo /usr/bin/python3)"
 VENV="$HOME/opencreator_notifier_venv"
 DATA_DIR="$HOME/printer_data/opencreator_notifier_data"
 CONFIG_DIR="${OC_CONFIG_DIR:-$HOME/printer_data/config}"
-MY_NAME=opencreatorsbc.local
+MY_NAME="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
 APPRISE_VERSION="2.3.0"
